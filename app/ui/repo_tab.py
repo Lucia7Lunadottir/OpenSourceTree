@@ -35,6 +35,7 @@ from .dialogs.branch_dialog import BranchDialog
 from .dialogs.lfs_dialog import LfsDialog
 from .dialogs.remotes_dialog import RemotesDialog
 from .dialogs.coauthor_history_dialog import CoAuthorHistoryDialog
+from .dialogs.upm_dialog import open_upm_dialog, repo_has_upm_package
 from .ui_translator import UiTranslator
 
 _UI_FILE = Path(__file__).with_name("repo_tab.ui")
@@ -113,6 +114,7 @@ class RepoTab(QWidget):
     actionTag: QAction
     actionLfs: QAction
     actionRemotes: QAction
+    actionUpm: QAction
     actionRefresh: QAction
     actionTerminal: QAction
     actionFix: QAction
@@ -215,6 +217,7 @@ class RepoTab(QWidget):
             self.actionTag: self._on_tag,
             self.actionLfs: self._on_lfs,
             self.actionRemotes: self._on_remotes,
+            self.actionUpm: self._on_upm,
             self.actionRefresh: self._refresh_all,
             self.actionTerminal: self._on_open_terminal,
             self.actionFix: self._on_fix,
@@ -238,6 +241,7 @@ class RepoTab(QWidget):
         self._branch_panel.branch_checked_out.connect(self._on_branch_checked_out)
         self._branch_panel.status_message.connect(self.status_message)
         self._branch_panel.error_occurred.connect(self._on_error)
+        self._branch_panel.upm_requested.connect(self._on_upm_tag)
         self._working_copy_widget.committed.connect(self._refresh_all)
         self._empty_repo.changed.connect(self._refresh_all)
         self._empty_repo.status_message.connect(self.status_message)
@@ -296,7 +300,14 @@ class RepoTab(QWidget):
         self._commit_list.load_commits()
         self._empty_repo.refresh()
 
+    def _update_upm_action(self):
+        """The Unity button appears only in repositories that hold a Unity package."""
+        available = repo_has_upm_package(self._repo.path)
+        self.actionUpm.setVisible(available)
+        self._branch_panel.set_upm_available(available)
+
     def _refresh_all(self):
+        self._update_upm_action()
         self._commit_list.load_commits()
         self._empty_repo.refresh()
         self._branch_panel.refresh()
@@ -471,6 +482,13 @@ class RepoTab(QWidget):
     def _on_remotes(self):
         dlg = RemotesDialog(self._repo, parent=self)
         dlg.exec()
+
+    def _on_upm(self):
+        self._on_upm_tag("")
+
+    def _on_upm_tag(self, tag: str):
+        if not open_upm_dialog(self._repo, tag, parent=self):
+            self._update_upm_action()   # package.json went away since the last refresh
 
     def _on_open_terminal(self):
         try:

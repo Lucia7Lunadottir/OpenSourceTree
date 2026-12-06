@@ -25,6 +25,7 @@ from app.workers.git_worker import GitWorker
 from app.ui.co_authors_bar import CoAuthorsBar
 from app.ui.dialogs.add_coauthor_dialog import AddCoAuthorDialog
 from app.ui.ui_translator import UiTranslator
+from app.ui.file_reveal import FileRevealer
 
 _UI_FILE = Path(__file__).with_name("working_copy_widget.ui")
 
@@ -138,6 +139,10 @@ class FileListWidget(QListWidget):
             if item.data(Qt.ItemDataRole.UserRole)
         ]
 
+    def selected_paths(self) -> list[str]:
+        """Repository paths of the selected rows (for showing them in the file manager)."""
+        return [e.path for e in self.selected_entries()]
+
     def mousePressEvent(self, event: QMouseEvent):
         if event.button() == Qt.MouseButton.RightButton:
             item = self.itemAt(event.pos())
@@ -216,6 +221,16 @@ class FileTreeWidget(QTreeWidget):
                     seen.add(e.path)
                     result.append(e)
         return result
+
+    def selected_paths(self) -> list[str]:
+        """Repository paths of the selected rows: a folder row stands for the folder itself."""
+        paths = []
+        for item in self.selectedItems():
+            entry = item.data(0, Qt.ItemDataRole.UserRole)
+            key = entry.path if entry is not None else item.data(0, _DIR_KEY_ROLE)
+            if key and key not in paths:
+                paths.append(key)
+        return paths
 
     def mousePressEvent(self, event: QMouseEvent):
         if event.button() == Qt.MouseButton.RightButton:
@@ -627,10 +642,14 @@ class WorkingCopyWidget(QWidget):
         if resolve_action:
             menu.addSeparator()
         unstage_action = menu.addAction(t("working_copy.unstage"))
+        menu.addSeparator()
+        reveal_action = menu.addAction(t("working_copy.reveal"))
         action = menu.exec(sender_view.mapToGlobal(pos))
         if action is None:                          # menu dismissed
             return
-        if resolve_action and action == resolve_action:
+        if action == reveal_action:
+            FileRevealer(self._repo.path).reveal(sender_view.selected_paths())
+        elif resolve_action and action == resolve_action:
             self._open_conflict_dialog(entries[0].path)
         elif action == unstage_action:
             self._run_batch(self._repo.unstage_file, [e.path for e in entries], "unstaging")
@@ -650,10 +669,14 @@ class WorkingCopyWidget(QWidget):
             resolve_action = None
         stage_action   = menu.addAction(t("working_copy.stage"))
         discard_action = menu.addAction(t("working_copy.discard"))
+        menu.addSeparator()
+        reveal_action = menu.addAction(t("working_copy.reveal"))
         action = menu.exec(sender_view.mapToGlobal(pos))
         if action is None:                          # menu dismissed
             return
-        if resolve_action and action == resolve_action:
+        if action == reveal_action:
+            FileRevealer(self._repo.path).reveal(sender_view.selected_paths())
+        elif resolve_action and action == resolve_action:
             self._open_conflict_dialog(entries[0].path)
         elif action == stage_action:
             self._run_batch(self._repo.stage_file, [e.path for e in entries], "staging")

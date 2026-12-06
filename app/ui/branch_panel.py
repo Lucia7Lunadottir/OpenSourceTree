@@ -19,10 +19,12 @@ class BranchPanel(QTreeWidget):
     refresh_requested = pyqtSignal()
     status_message = pyqtSignal(str)
     error_occurred = pyqtSignal(str)
+    upm_requested = pyqtSignal(str)   # tag name: show the Unity manifest line for it
 
     def __init__(self, repo: GitRepo, parent=None):
         super().__init__(parent)
         self._repo = repo
+        self._upm_available = False   # set by the tab when the repository is a Unity package
         self._is_first_load = True
         self._setup_ui()
         self.refresh()
@@ -136,6 +138,9 @@ class BranchPanel(QTreeWidget):
                 it += 1
             self.blockSignals(False)
 
+    def set_upm_available(self, available: bool) -> None:
+        self._upm_available = available
+
     def _make_section(self, title: str) -> QTreeWidgetItem:
         item = QTreeWidgetItem(self, [title])
         item.setFlags(Qt.ItemFlag.ItemIsEnabled)
@@ -157,6 +162,20 @@ class BranchPanel(QTreeWidget):
         else:
             self._checkout(obj.name)
 
+    def _selected_of_kind(self, kind: str, remote: bool | None = None) -> list:
+        """Objects of one kind among the selected rows, in display order.
+        For branches `remote` picks local (False) or remote-tracking (True) ones."""
+        found = []
+        for item in self.selectedItems():
+            data = item.data(0, Qt.ItemDataRole.UserRole)
+            if not data or data[0] != kind:
+                continue
+            obj = data[1]
+            if kind == "branch" and obj.is_remote != remote:
+                continue
+            found.append(obj)
+        return found
+
     def _context_menu(self, pos):
         item = self.itemAt(pos)
         if item is None:
@@ -165,6 +184,12 @@ class BranchPanel(QTreeWidget):
         if data is None:
             return
         kind, obj = data
+        # several rows of the clicked kind selected → the menu acts on all of them
+        group = self._selected_of_kind(kind, obj.is_remote if kind == "branch" else None)
+        if item.isSelected() and len(group) > 1:
+            menu = self._batch_menu(kind, obj, group)
+            menu.exec(self.mapToGlobal(pos))
+            return
         menu = QMenu(self)
 
         if kind == "branch":
@@ -182,11 +207,16 @@ class BranchPanel(QTreeWidget):
                     menu.addAction(t("branch.pull"), lambda: self._pull_branch(obj.name))
             else:
                 menu.addAction(t("branch.checkout_local"), lambda: self._checkout_remote(obj.name))
+                if not obj.name.endswith("/HEAD"):
+                    menu.addSeparator()
+                    menu.addAction(t("branch.delete_remote"), lambda: self._delete_remote_branches([obj]))
 
         elif kind == "tag":
             menu.addAction(t("branch.push_tag"), lambda: self._push_tag(obj.name))
+            if self._upm_available:
+                menu.addAction(t("upm.menu_tag"), lambda: self.upm_requested.emit(obj.name))
             menu.addSeparator()
-            menu.addAction(t("branch.delete_tag"), lambda: self._delete_tag(obj.name))
+            menu.addAction(t("branch.delete_tag"), lambda: self._delete_tags([obj.name]))
 
         elif kind == "stash":
             menu.addAction(t("branch.stash_apply"), lambda: self._stash_apply(obj.index))
@@ -194,6 +224,65 @@ class BranchPanel(QTreeWidget):
             menu.addAction(t("branch.stash_drop"), lambda: self._stash_drop(obj.index))
 
         menu.exec(self.mapToGlobal(pos))
+
+    def _batch_menu(self, kind: str, clicked, group: list) -> QMenu:
+        menu = QMenu(self)
+        n = len(group)
+        if kind == "branch" and not clicked.is_remote:
+            menu.addAction(t("batch.delete_branches", n=n), lambda: self._delete_branches(group, force=False))
+            menu.addAction(t("batch.force_delete_branches", n=n), lambda: self._delete_branches(group, force=True))
+        elif kind == "branch":
+            menu.addAction(t("batch.delete_remote_branches", n=n), lambda: self._delete_remote_branches(group))
+        elif kind == "tag":
+            menu.addAction(t("batch.delete_tags", n=n), lambda: self._delete_tags([g.name for g in group]))
+        elif kind == "stash":
+            menu.addAction(t("batch.drop_stashes", n=n), lambda: self._drop_stashes(group))
+        return menu
+
+    def _confirm_many(self, title: str, text: str, names: list[str], danger: bool = True) -> bool:
+        """Yes/No question that lists every affected name (long lists are cut, with a count)."""
+        shown = names[:20]
+        listing = "\n".join(f"  • {n}" for n in shown)
+        if len(names) > len(shown):
+            listing += "\n" + t("batch.and_more", n=len(names) - len(shown))
+        box = QMessageBox(QMessageBox.Icon.Warning if danger else QMessageBox.Icon.Question,
+                          title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        box.setInformativeText(listing)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def _delete_branches(self, branches: list, force: bool):
+        current = [b.name for b in branches if b.is_current]
+        names = [b.name for b in branches if not b.is_current]
+        if not names:
+            QMessageBox.information(self, t("batch.title"), t("batch.only_current", name=current[0]))
+            return
+        text = t("batch.confirm_force_branches" if force else "batch.confirm_branches", n=len(names))
+        if current:
+            text += "\n\n" + t("batch.current_skipped", name=current[0])
+        if self._confirm_many(t("batch.title"), text, names, danger=force):
+            self._run(self._repo.delete_branches, names, force,
+                      success_msg=t("batch.done_branches", n=len(names)))
+
+    def _delete_remote_branches(self, branches: list):
+        refs = []
+        for b in branches:
+            if b.name.endswith("/HEAD"):
+                continue  # a pointer to the default branch, not a branch of its own
+            remote = b.remote or b.name.split("/", 1)[0]
+            refs.append((remote, b.name[len(remote) + 1:]))
+        if not refs:
+            return
+        names = [f"{r}/{n}" for r, n in refs]
+        if self._confirm_many(t("batch.title"), t("batch.confirm_remote_branches", n=len(refs)), names):
+            self._run(self._repo.delete_remote_branches, refs,
+                      success_msg=t("batch.done_remote_branches", n=len(refs)))
+
+    def _drop_stashes(self, stashes: list):
+        labels = [f"{s.name}: {s.message}" if s.message else s.name for s in stashes]
+        if self._confirm_many(t("batch.title"), t("batch.confirm_stashes", n=len(stashes)), labels):
+            self._run(self._repo.stash_drop_many, [s.index for s in stashes],
+                      success_msg=t("batch.done_stashes", n=len(stashes)))
 
     def _run(self, fn, *args, success_msg="Done", refresh=True):
         worker = GitWorker(fn, *args)
@@ -288,7 +377,7 @@ class BranchPanel(QTreeWidget):
     def _push_tag(self, name: str):
         self._run(self._repo.push_tag, name, success_msg=t("status.tag_pushed", name=name))
 
-    def _delete_tag(self, name: str):
+    def _delete_tags(self, names: list[str]):
         dlg = QDialog(self)
         dlg.setWindowTitle(t("branch_dialog.title.delete"))
         dlg.setMinimumWidth(430)
@@ -296,9 +385,18 @@ class BranchPanel(QTreeWidget):
         vbox = QVBoxLayout(dlg)
         vbox.setSpacing(10)
 
-        lbl_title = QLabel(t("tag.delete.text", name=name))
+        title = (t("tag.delete.text", name=names[0]) if len(names) == 1
+                 else t("batch.confirm_tags", n=len(names)))
+        lbl_title = QLabel(title)
         theme.style(lbl_title, "font-weight: bold;")
         vbox.addWidget(lbl_title)
+
+        if len(names) > 1:
+            shown = names[:20]
+            listing = "\n".join(f"  • {n}" for n in shown)
+            if len(names) > len(shown):
+                listing += "\n" + t("batch.and_more", n=len(names) - len(shown))
+            vbox.addWidget(QLabel(listing))
 
         lbl_info = QLabel(t("tag.delete.info"))
         lbl_info.setWordWrap(True)
@@ -325,26 +423,32 @@ class BranchPanel(QTreeWidget):
 
         dlg.exec()
 
+        if len(names) == 1:
+            done_local = t("tag.delete.success_local", name=names[0])
+            done_remote = t("tag.delete.success_remote", name=names[0])
+        else:
+            done_local = t("batch.done_tags_local", n=len(names))
+            done_remote = t("batch.done_tags_remote", n=len(names))
         if _result[0] == "local":
-            worker = GitWorker(self._repo.delete_tag, name)
+            worker = GitWorker(self._repo.delete_tags, names)
             worker.signals.result.connect(lambda _: (
-                self.status_message.emit(t("tag.delete.success_local", name=name)),
+                self.status_message.emit(done_local),
                 self.refresh(),
             ))
             worker.signals.error.connect(lambda e: self.error_occurred.emit(e))
             QThreadPool.globalInstance().start(worker)
         elif _result[0] == "remote":
-            self._run_delete_tag_remote(name)
+            self._run_delete_tags_remote(names, done_remote)
 
-    def _run_delete_tag_remote(self, name: str):
-        """Delete tag locally first, then from the remote."""
-        local_worker = GitWorker(self._repo.delete_tag, name)
+    def _run_delete_tags_remote(self, names: list[str], done_msg: str):
+        """Delete tags locally first, then from the remote."""
+        local_worker = GitWorker(self._repo.delete_tags, names)
 
         def _after_local(_):
-            remote_worker = GitWorker(self._repo.delete_remote_tag, name)
+            remote_worker = GitWorker(self._repo.delete_remote_tags, names)
             remote_worker.signals.result.connect(
                 lambda _: (
-                    self.status_message.emit(t("tag.delete.success_remote", name=name)),
+                    self.status_message.emit(done_msg),
                     self.refresh(),
                     self.refresh_requested.emit(),
                 )

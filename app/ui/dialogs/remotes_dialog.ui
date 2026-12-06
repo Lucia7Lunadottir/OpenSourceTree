@@ -115,12 +115,39 @@
      </item>
     </layout>
    </item>
-   <item alignment="Qt::AlignmentFlag::AlignRight">
-    <widget class="QPushButton" name="closeButton">
+   <item>
+    <layout class="QHBoxLayout" name="bottomRow">
+     <item>
+      <widget class="QPushButton" name="storageButton">
+       <property name="text">
+        <string notr="true">storage.btn</string>
+       </property>
+       <property name="toolTip">
+        <string notr="true">storage.btn_tip</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="bottomSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="closeButton">
      <property name="text">
       <string notr="true">conflict.close</string>
      </property>
     </widget>
+     </item>
+    </layout>
    </item>
   </layout>
  </widget>
@@ -129,6 +156,7 @@
   <tabstop>newNameEdit</tabstop>
   <tabstop>newUrlEdit</tabstop>
   <tabstop>addButton</tabstop>
+  <tabstop>storageButton</tabstop>
   <tabstop>closeButton</tabstop>
  </tabstops>
  <resources/>

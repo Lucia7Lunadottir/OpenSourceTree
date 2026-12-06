@@ -26,6 +26,11 @@ def _https_to_ssh(url: str) -> str:
     return url
 
 
+def _is_local(url: str) -> bool:
+    """A path on this computer (a store on disk), not a server."""
+    return url.startswith(("/", "~", "file://"))
+
+
 def _is_https(url: str) -> bool:
     return url.startswith("https://") or url.startswith("http://")
 
@@ -36,6 +41,7 @@ class RemotesDialog(QDialog):
     newNameEdit: QLineEdit
     newUrlEdit: QLineEdit
     addButton: QPushButton
+    storageButton: QPushButton
     closeButton: QPushButton
 
     def __init__(self, repo: GitRepo, parent=None):
@@ -45,6 +51,7 @@ class RemotesDialog(QDialog):
         UiTranslator().apply(self)
         self._setup_table()
         self.addButton.clicked.connect(self._on_add)
+        self.storageButton.clicked.connect(self._on_storage)
         self.closeButton.clicked.connect(self.accept)
         self._load()
 
@@ -83,7 +90,11 @@ class RemotesDialog(QDialog):
         self.table.setItem(row, 1, url_item)
 
         https = _is_https(url)
-        type_item = QTableWidgetItem("HTTPS ⚠" if https else "SSH ✓")
+        if _is_local(url):
+            type_text = t("remotes.type_local")
+        else:
+            type_text = "HTTPS ⚠" if https else "SSH ✓"
+        type_item = QTableWidgetItem(type_text)
         type_item.setFlags(type_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         theme.foreground(type_item, QColor("#f5a623") if https else QColor("#4ec9b0"))
         self.table.setItem(row, 2, type_item)
@@ -169,6 +180,11 @@ class RemotesDialog(QDialog):
                 self._repo.remove_remote(name)
             except Exception as e:
                 QMessageBox.critical(self, t("error.git_error"), str(e))
+            self._load()
+
+    def _on_storage(self):
+        from app.ui.dialogs.storage_remote_dialog import StorageRemoteDialog
+        if StorageRemoteDialog(self._repo, self).exec():
             self._load()
 
     def _on_add(self):

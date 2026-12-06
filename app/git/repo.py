@@ -518,6 +518,23 @@ class GitRepo:
         flag = "-D" if force else "-d"
         self.runner.run(["branch", flag, name])
 
+    def delete_branches(self, names: list[str], force: bool = False) -> None:
+        if names:
+            self.runner.run(["branch", "-D" if force else "-d", "--", *names])
+
+    def delete_remote_branches(self, refs: list[tuple[str, str]]) -> None:
+        """Delete branches on their servers; `refs` are (remote, branch) pairs.
+        One push per remote: all of its branches in a single request."""
+        by_remote: dict[str, list[str]] = {}
+        for remote, branch in refs:
+            by_remote.setdefault(remote, []).append(branch)
+        for remote, branches in by_remote.items():
+            self.runner.run(["push", remote, "--delete", *[f"refs/heads/{b}" for b in branches]])
+            # the push already removed the tracking refs it knew about; prune the rest quietly
+            for b in branches:
+                if self._has_ref(f"refs/remotes/{remote}/{b}"):
+                    self.runner.run(["update-ref", "-d", f"refs/remotes/{remote}/{b}"])
+
     def rename_branch(self, old: str, new: str) -> None:
         self.runner.run(["branch", "-m", old, new])
 
@@ -615,6 +632,12 @@ class GitRepo:
     def stash_drop(self, index: int = 0) -> None:
         self.runner.run(["stash", "drop", f"stash@{{{index}}}"])
 
+    def stash_drop_many(self, indexes: list[int]) -> None:
+        """Drop several stashes. Highest index first: dropping stash@{N}
+        renumbers every stash above it, never the ones below."""
+        for index in sorted(set(indexes), reverse=True):
+            self.stash_drop(index)
+
     def stash_diff(self, index: int = 0) -> str:
         return self.runner.run(["stash", "show", "-p", f"stash@{{{index}}}"])
 
@@ -632,6 +655,14 @@ class GitRepo:
 
     def delete_tag(self, name: str) -> None:
         self.runner.run(["tag", "-d", name])
+
+    def delete_tags(self, names: list[str]) -> None:
+        if names:
+            self.runner.run(["tag", "-d", *names])
+
+    def delete_remote_tags(self, names: list[str], remote: str = "origin") -> None:
+        if names:
+            self.runner.run(["push", remote, "--delete", *[f"refs/tags/{n}" for n in names]])
 
     def delete_remote_tag(self, name: str, remote: str = "origin") -> None:
         self.runner.run(["push", remote, "--delete", f"refs/tags/{name}"])

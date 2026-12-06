@@ -106,6 +106,33 @@ def set_theme_mode(mode: str) -> None:
     temporary.replace(APP_CONFIG_FILE)
 
 
+# Folder of bare repositories kept on this computer ("storage on disk").
+DEFAULT_LOCAL_STORAGE = str(Path.home() / "git-storage")
+
+
+def get_local_storage_dir() -> str:
+    try:
+        data = json.loads(APP_CONFIG_FILE.read_text(encoding="utf-8"))
+        value = data.get("local_storage_dir") if isinstance(data, dict) else None
+        return value if isinstance(value, str) and value else DEFAULT_LOCAL_STORAGE
+    except (OSError, ValueError):
+        return DEFAULT_LOCAL_STORAGE
+
+
+def set_local_storage_dir(folder: str) -> None:
+    _ensure_config_dir()
+    try:
+        data = json.loads(APP_CONFIG_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data["local_storage_dir"] = folder
+    temporary = APP_CONFIG_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary.replace(APP_CONFIG_FILE)
+
+
 # ── Bookmarks ────────────────────────────────────────────────────────────────
 
 def load_bookmarks() -> list[str]:

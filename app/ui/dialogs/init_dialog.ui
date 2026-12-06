@@ -4,7 +4,7 @@
  <widget class="QDialog" name="InitDialog">
   <property name="minimumSize">
    <size>
-    <width>480</width>
+    <width>560</width>
     <height>0</height>
    </size>
   </property>
@@ -12,6 +12,9 @@
    <string notr="true">init.title</string>
   </property>
   <layout class="QVBoxLayout" name="mainLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
    <item>
     <layout class="QFormLayout" name="formLayout">
      <item row="0" column="0">
@@ -35,12 +38,6 @@
           <size>
            <width>90</width>
            <height>0</height>
-          </size>
-         </property>
-         <property name="maximumSize">
-          <size>
-           <width>90</width>
-           <height>16777215</height>
           </size>
          </property>
          <property name="text">
@@ -67,36 +64,314 @@
        </property>
       </widget>
      </item>
-     <item row="2" column="0">
-      <widget class="QLabel" name="remoteLabel">
-       <property name="text">
-        <string notr="true">init.remote</string>
-       </property>
-       <property name="buddy">
-        <cstring>remoteEdit</cstring>
-       </property>
-      </widget>
-     </item>
-     <item row="2" column="1">
-      <widget class="QLineEdit" name="remoteEdit">
-       <property name="placeholderText">
-        <string notr="true">git@github.com:user/repo.git</string>
-       </property>
-      </widget>
-     </item>
     </layout>
    </item>
    <item>
-    <widget class="QLabel" name="hintLabel">
-     <property name="styleSheet">
-      <string notr="true">color: rgb(140,120,180);</string>
+    <widget class="QGroupBox" name="remoteGroup">
+     <property name="title">
+      <string notr="true">init.remote_group</string>
      </property>
-     <property name="text">
-      <string notr="true">init.hint</string>
+     <layout class="QVBoxLayout" name="remoteLayout">
+      <item>
+       <widget class="QComboBox" name="remoteModeCombo"/>
+      </item>
+      <item>
+       <layout class="QFormLayout" name="nameForm">
+        <item row="0" column="0">
+         <widget class="QLabel" name="nameLabel">
+          <property name="text">
+           <string notr="true">init.name</string>
+          </property>
+          <property name="buddy">
+           <cstring>nameEdit</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QLineEdit" name="nameEdit"/>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QStackedWidget" name="remoteStack">
+        <widget class="QWidget" name="pageNone">
+         <layout class="QVBoxLayout" name="pageNoneLayout">
+          <property name="leftMargin"><number>0</number></property>
+          <property name="topMargin"><number>0</number></property>
+          <property name="rightMargin"><number>0</number></property>
+          <property name="bottomMargin"><number>0</number></property>
+          <item>
+           <widget class="QLabel" name="noneHint">
+            <property name="text">
+             <string notr="true">init.none_hint</string>
+            </property>
+            <property name="wordWrap"><bool>true</bool></property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="pageStorage">
+         <layout class="QFormLayout" name="pageStorageLayout">
+          <property name="leftMargin"><number>0</number></property>
+          <property name="topMargin"><number>0</number></property>
+          <property name="rightMargin"><number>0</number></property>
+          <property name="bottomMargin"><number>0</number></property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="storageLabel">
+            <property name="text">
+             <string notr="true">init.storage_folder</string>
+            </property>
+            <property name="buddy">
+             <cstring>storageEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <layout class="QHBoxLayout" name="storageRow">
+            <item>
+             <widget class="QLineEdit" name="storageEdit"/>
+            </item>
+            <item>
+             <widget class="QPushButton" name="storageBrowseButton">
+              <property name="minimumSize">
+               <size>
+                <width>90</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string notr="true">clone.browse</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="1" column="0" colspan="2">
+           <widget class="QLabel" name="storagePreview">
+            <property name="wordWrap"><bool>true</bool></property>
+            <property name="textInteractionFlags">
+             <set>Qt::TextInteractionFlag::TextSelectableByMouse</set>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="pageHosted">
+         <layout class="QFormLayout" name="pageHostedLayout">
+          <property name="leftMargin"><number>0</number></property>
+          <property name="topMargin"><number>0</number></property>
+          <property name="rightMargin"><number>0</number></property>
+          <property name="bottomMargin"><number>0</number></property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="accountLabel">
+            <property name="text">
+             <string notr="true">init.account</string>
+            </property>
+            <property name="buddy">
+             <cstring>accountCombo</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <layout class="QHBoxLayout" name="accountRow">
+            <item>
+             <widget class="QComboBox" name="accountCombo">
+              <property name="sizePolicy">
+               <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                <horstretch>1</horstretch>
+                <verstretch>0</verstretch>
+               </sizepolicy>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="accountsButton">
+              <property name="text">
+               <string notr="true">init.accounts_btn</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="descriptionLabel">
+            <property name="text">
+             <string notr="true">init.description</string>
+            </property>
+            <property name="buddy">
+             <cstring>descriptionEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QLineEdit" name="descriptionEdit"/>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="protocolLabel">
+            <property name="text">
+             <string notr="true">init.protocol</string>
+            </property>
+            <property name="buddy">
+             <cstring>protocolCombo</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="protocolCombo"/>
+          </item>
+          <item row="3" column="1">
+           <widget class="QCheckBox" name="privateCheck">
+            <property name="text">
+             <string notr="true">init.private</string>
+            </property>
+            <property name="checked"><bool>true</bool></property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="pageUrl">
+         <layout class="QFormLayout" name="pageUrlLayout">
+          <property name="leftMargin"><number>0</number></property>
+          <property name="topMargin"><number>0</number></property>
+          <property name="rightMargin"><number>0</number></property>
+          <property name="bottomMargin"><number>0</number></property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="remoteLabel">
+            <property name="text">
+             <string notr="true">init.remote</string>
+            </property>
+            <property name="buddy">
+             <cstring>remoteEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="remoteEdit">
+            <property name="placeholderText">
+             <string notr="true">git@github.com:user/repo.git</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0" colspan="2">
+           <widget class="QLabel" name="hintLabel">
+            <property name="styleSheet">
+             <string notr="true">color: rgb(140,120,180);</string>
+            </property>
+            <property name="text">
+             <string notr="true">init.hint</string>
+            </property>
+            <property name="wordWrap"><bool>true</bool></property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="unityGroup">
+     <property name="title">
+      <string notr="true">init.unity_group</string>
      </property>
-     <property name="wordWrap">
-      <bool>true</bool>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="checked"><bool>false</bool></property>
+     <layout class="QVBoxLayout" name="unityLayout">
+      <item>
+       <widget class="QCheckBox" name="lfsCheck">
+        <property name="text">
+         <string notr="true">init.unity_lfs</string>
+        </property>
+        <property name="checked"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="unityHint">
+        <property name="styleSheet">
+         <string notr="true">color: rgb(140,120,180);</string>
+        </property>
+        <property name="text">
+         <string notr="true">init.unity_hint</string>
+        </property>
+        <property name="wordWrap"><bool>true</bool></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="upmGroup">
+     <property name="title">
+      <string notr="true">init.upm_group</string>
      </property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="checked"><bool>false</bool></property>
+     <layout class="QFormLayout" name="upmLayout">
+      <item row="0" column="0">
+       <widget class="QLabel" name="upmIdLabel">
+        <property name="text">
+         <string notr="true">init.upm_id</string>
+        </property>
+        <property name="buddy">
+         <cstring>upmIdEdit</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QLineEdit" name="upmIdEdit">
+        <property name="placeholderText">
+         <string notr="true">com.mycompany.mytool</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="upmNameLabel">
+        <property name="text">
+         <string notr="true">init.upm_display_name</string>
+        </property>
+        <property name="buddy">
+         <cstring>upmNameEdit</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLineEdit" name="upmNameEdit"/>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="upmUnityLabel">
+        <property name="text">
+         <string notr="true">init.upm_unity</string>
+        </property>
+        <property name="buddy">
+         <cstring>upmUnityEdit</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QLineEdit" name="upmUnityEdit">
+        <property name="text">
+         <string notr="true">2022.3</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0" colspan="2">
+       <widget class="QLabel" name="upmHint">
+        <property name="styleSheet">
+         <string notr="true">color: rgb(140,120,180);</string>
+        </property>
+        <property name="text">
+         <string notr="true">init.upm_hint</string>
+        </property>
+        <property name="wordWrap"><bool>true</bool></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="busyLabel">
+     <property name="wordWrap"><bool>true</bool></property>
     </widget>
    </item>
    <item>
