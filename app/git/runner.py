@@ -12,7 +12,10 @@ class GitCommandError(Exception):
         self.returncode = returncode
         self.stderr = stderr
         self.stdout = stdout
-        super().__init__(f"git {' '.join(cmd[1:])} failed (exit {returncode}): {stderr}")
+        shown = " ".join(cmd[1:])
+        if len(shown) > 400:   # thousands of paths would bury the actual error
+            shown = shown[:400] + " …"
+        super().__init__(f"git {shown} failed (exit {returncode}): {stderr}")
 
 
 _AUTH_PATTERNS = (
@@ -113,9 +116,11 @@ class GitRunner:
             env["SSH_ASKPASS"] = askpass
         return env
 
-    def run(self, args: list[str], input: Optional[str] = None, timeout: Optional[int] = None) -> str:
+    def run(self, args: list[str], input: Optional[str] = None, timeout: Optional[int] = None,
+            env: Optional[dict[str, str]] = None) -> str:
+        """Run git; `env` adds variables on top of the usual environment."""
         cmd = self._base_cmd(args)
-        env = self._build_env()
+        env = {**self._build_env(), **(env or {})}
         try:
             result = subprocess.run(
                 cmd,

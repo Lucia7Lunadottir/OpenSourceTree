@@ -12,6 +12,7 @@ from .parser import (
     LOG_FORMAT, RECORD_SEP
 )
 from .graph_layout import compute_graph_layout
+from .commit_splitter import CommitSplitter
 
 
 class GitRepo:
@@ -155,21 +156,19 @@ class GitRepo:
     def get_commit_files(self, hash: str) -> list[FileStatusEntry]:
         root_flag = ["--root"] if self._is_root_commit(hash) else []
         raw = self.runner.run(
-            ["diff-tree", "--no-commit-id", "-r", "--name-status", "--diff-filter=ACDMRT"]
+            ["diff-tree", "--no-commit-id", "-r", "-z", "--name-status", "--diff-filter=ACDMRT"]
             + root_flag + [hash]
         )
         entries = []
-        for line in raw.splitlines():
-            line = line.strip()
-            if not line:
+        fields = iter(raw.split("\0"))   # status, path — or status, old path, path
+        for status in fields:
+            if not status:
                 continue
-            parts = line.split("\t")
-            if len(parts) >= 2:
-                status = parts[0][0]
-                if len(parts) == 3:
-                    entries.append(FileStatusEntry(status=status, path=parts[2], old_path=parts[1]))
-                else:
-                    entries.append(FileStatusEntry(status=status, path=parts[1]))
+            path = next(fields)
+            old_path = ""
+            if status[0] in "RC":
+                old_path, path = path, next(fields)
+            entries.append(FileStatusEntry(status=status[0], path=path, old_path=old_path))
         return entries
 
     def get_diff(self, hash: str, file_path: str = "") -> str:
@@ -209,23 +208,22 @@ class GitRepo:
             on_disk = 0
         return max(on_disk, *self._blob_sizes([f":{file_path}"]))
 
+    def _status_records(self) -> Iterator[tuple[str, str, str]]:
+        """(XY, path, old path) of every changed file. `-z` gives names as they are:
+        without it git quotes and escapes names holding a quote or a backslash."""
+        fields = iter(self.runner.run(["status", "--porcelain=v1", "-z", "-u"]).split("\0"))
+        for record in fields:
+            if len(record) < 4:
+                continue
+            xy = record[:2]
+            old_path = next(fields, "") if "R" in xy or "C" in xy else ""
+            yield xy, record[3:], old_path
+
     def get_working_copy_status(self) -> tuple[list[FileStatusEntry], list[FileStatusEntry]]:
-        raw = self.runner.run(["status", "--porcelain=v1", "-u"])
         staged = []
         unstaged = []
-        for line in raw.splitlines():
-            if len(line) < 2:
-                continue
-            x, y = line[0], line[1]
-            path_part = line[3:]
-            old_path = ""
-            if " -> " in path_part:
-                old_path, path = path_part.split(" -> ", 1)
-            else:
-                path = path_part
-            path = path.strip('"')
-            old_path = old_path.strip('"')
-
+        for xy, path, old_path in self._status_records():
+            x, y = xy
             if x != " " and x != "?":
                 staged.append(FileStatusEntry(status=x, path=path, old_path=old_path, staged=True))
             if y != " " and y != "?":
@@ -853,18 +851,8 @@ class GitRepo:
 
     def get_conflicted_files(self) -> list[str]:
         """Return paths of all files with merge conflicts."""
-        raw = self.runner.run(["status", "--porcelain=v1", "-u"])
-        paths = []
-        for line in raw.splitlines():
-            if len(line) < 4:
-                continue
-            xy = line[:2]
-            path = line[3:]
-            if "U" in xy or xy in ("AA", "DD"):
-                if " -> " in path:
-                    path = path.split(" -> ", 1)[1]
-                paths.append(path.strip('"'))
-        return paths
+        return [path for xy, path, _ in self._status_records()
+                if "U" in xy or xy in ("AA", "DD")]
 
     def conflict_content(self, path: str) -> str:
         """Read a conflicted file from the working tree."""
@@ -1081,14 +1069,13 @@ class GitRepo:
         try:
             root_flag = ["--root"] if self._is_root_commit(sha) else []
             raw = self.runner.run(
-                ["diff-tree", "--no-commit-id", "-r", "--name-only"] + root_flag + [sha]
+                ["diff-tree", "--no-commit-id", "-r", "-z", "--name-only"] + root_flag + [sha]
             )
         except GitCommandError:
             return []
         lfs_paths = self._get_lfs_tracked_paths(sha)
         results = []
-        for path in raw.splitlines():
-            path = path.strip()
+        for path in raw.split("\0"):
             if not path:
                 continue
             size = self._resolve_file_size(sha, path, lfs_paths)
@@ -1135,14 +1122,14 @@ class GitRepo:
         """
         try:
             # Files that differ from HEAD — these are the actual staged changes
-            raw = self.runner.run(["diff-index", "--cached", "HEAD", "--name-only"])
+            raw = self.runner.run(["diff-index", "--cached", "HEAD", "-z", "--name-only"])
         except GitCommandError:
             # No HEAD yet (initial commit) — every staged file is new
             try:
-                raw = self.runner.run(["ls-files", "--cached"])
+                raw = self.runner.run(["ls-files", "-z", "--cached"])
             except GitCommandError:
                 return []
-        paths = [p.strip() for p in raw.splitlines() if p.strip()]
+        paths = [p for p in raw.split("\0") if p]
         if not paths:
             return []
         # One `cat-file --batch-check` process for every path instead of one
@@ -1167,98 +1154,8 @@ class GitRepo:
 
     def split_commit(self, sha: str, batches: list[list[str]], message: str) -> None:
         """Split a commit into multiple commits, one per batch."""
-        # Hold the write lock for the entire multi-step operation so no concurrent
-        # git write (e.g. a stage triggered from the UI) can interleave with our
-        # reset --hard / cherry-pick sequence.
         with self.runner.write_lock:
-            self._split_commit_locked(sha, batches, message)
-
-    def _split_commit_locked(self, sha: str, batches: list[list[str]], message: str) -> None:
-        n = len(batches)
-        # Resolve HEAD sha for comparison
-        head_sha = self.runner.run(["rev-parse", "HEAD"]).strip()
-        is_head = (sha == head_sha or sha.startswith(head_sha) or head_sha.startswith(sha))
-        is_root = self._is_root_commit(sha)
-
-        # Auto-stash: protect uncommitted working-tree changes from git reset --hard
-        # in the non-HEAD path. Without this, files like Unity scenes get silently wiped.
-        #
-        # We always stash unconditionally (no dirty check) to avoid a TOCTOU race where
-        # files change between the dirty check and the actual stash command.  A stash on a
-        # clean tree is a safe no-op but it does NOT appear in the stash list, so we
-        # compare the stash count before/after to know whether one was created.
-        stash_created = False
-        if not is_head:
-            stash_count_before = len(
-                [l for l in self.runner.run(["stash", "list"]).splitlines() if l.strip()]
-            )
-            self.runner.run(["stash", "push", "-u", "-m", "split_commit_autostash"])
-            stash_count_after = len(
-                [l for l in self.runner.run(["stash", "list"]).splitlines() if l.strip()]
-            )
-            stash_created = stash_count_after > stash_count_before
-
-        try:
-            if is_head:
-                if is_root:
-                    # Root commit has no parent — delete the branch ref to get an unborn branch,
-                    # then recreate history from scratch (working tree stays intact).
-                    self.runner.run(["rm", "-r", "--cached", "."])
-                    self.runner.run(["update-ref", "-d", "HEAD"])
-                else:
-                    self.runner.run(["reset", "--mixed", "HEAD~"])
-                for i, batch in enumerate(batches, 1):
-                    self.runner.run(["add", "--"] + batch)
-                    self.runner.run(["commit", "-m", f"{message} ({i}/{n})"])
-            else:
-                # Collect commits after sha
-                after_raw = self.runner.run(
-                    ["log", f"{sha}..HEAD", "--format=%H", "--reverse"]
-                )
-                after_shas = [s.strip() for s in after_raw.splitlines() if s.strip()]
-                # Reset to parent of sha
-                self.runner.run(["reset", "--hard", f"{sha}^"])
-                # Cherry-pick sha without committing
-                self.runner.run(["cherry-pick", "--no-commit", sha])
-                # Unstage everything (keep in worktree)
-                self.runner.run(["reset", "HEAD", "--"])
-                for i, batch in enumerate(batches, 1):
-                    self.runner.run(["add", "--"] + batch)
-                    self.runner.run(["commit", "-m", f"{message} ({i}/{n})"])
-                for after_sha in after_shas:
-                    self.runner.run(["cherry-pick", after_sha])
-        except Exception as original_err:
-            # Restore original HEAD on any failure (skip for root — no HEAD to restore)
-            if not is_root:
-                try:
-                    self.runner.run(["reset", "--hard", head_sha])
-                except Exception:
-                    pass
-            # Restore uncommitted changes that were auto-stashed
-            if stash_created:
-                try:
-                    self.runner.run(["stash", "pop"])
-                except Exception as pop_err:
-                    # stash pop failed (e.g. conflicts) — the user's work is still safe
-                    # in the stash. Raise a clear message rather than swallowing silently.
-                    raise RuntimeError(
-                        "Split commit failed and restoring your uncommitted changes "
-                        "was not possible automatically.\n\n"
-                        "Your work is safe — run  git stash pop  to restore it.\n"
-                        f"(Original error: {original_err})"
-                    ) from pop_err
-            raise
-
-        # Success: restore auto-stashed uncommitted changes
-        if stash_created:
-            try:
-                self.runner.run(["stash", "pop"])
-            except Exception as pop_err:
-                raise RuntimeError(
-                    "Split commit succeeded, but restoring your uncommitted changes "
-                    "failed (likely a merge conflict).\n\n"
-                    "Your work is safe — run  git stash pop  to restore it."
-                ) from pop_err
+            CommitSplitter(self.runner).split(sha, batches, message)
 
     # ------------------------------------------------ Extract from a commit
 
@@ -1337,7 +1234,7 @@ class GitRepo:
             self.runner.run(["reset", "--hard", f"{sha}^"])
             self.runner.run(["cherry-pick", "--no-commit", sha])
             in_parent = set(self.runner.run(
-                ["ls-tree", "-r", "--name-only", "HEAD", "--"] + paths).splitlines())
+                ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--"] + paths).split("\0"))
             for path in paths:
                 if path in in_parent:
                     self.runner.run(["restore", "--source=HEAD", "--staged", "--worktree", "--", path])
